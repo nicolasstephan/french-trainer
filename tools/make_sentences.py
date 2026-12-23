@@ -15,10 +15,11 @@ translation marked [[like this]] in "de", plus other meanings of the word.
     python tools/make_sentences.py --flagged --push            # words flagged in the app (⚑): checked and fixed by Opus
     python tools/make_sentences.py --from-book --push          # queued book words not seen yet: redo with the book sentence
 
-Flagged words: the app's ⚑ button writes progress.json "flags" (id -> {t, on, fr}). --flagged sends those words'
+Flagged words: the app's ⚑ button writes progress.json "flags" (id -> {t, on, fr, q}). --flagged sends those words'
 sentences to a stronger model (--review-model, default Opus), which fixes or replaces wrong ones; the entry gets
 "reviewed" (unix s), "review" (what was changed, German) and "review_idx" (the flagged sentence), so the flag counts as
-done in the app, which shows the word first in the next session with the note.
+done in the app, which shows the word first in the next session with the note. "q" is an optional question about the
+word or its context; its answer is added to the entry's "qa" ([{t, q, a, fr}]), which every later rewrite keeps.
 
 "alt" per sentence: other words that are also right in the gap. The app then says "also right, but another word is
 wanted" instead of counting a miss. Entries with alt checked carry "alts": 1.
@@ -175,8 +176,8 @@ REVIEW_BATCH = 15
 
 REVIEW_PROMPT = """You review French cloze sentences of a vocabulary trainer (like Lingvist). The learner is German, sees the
 sentence with the target word as a gap (___) plus the German translation, and types the missing French word.
-The learner flagged the sentence marked FLAGGED as wrong in some way. Check every sentence of each word, the flagged
-one most carefully:
+The learner flagged the sentence marked FLAGGED: something seems wrong with it, or there is a QUESTION about the word or
+its context (then the sentence may well be fine). Check every sentence of each word, the flagged one most carefully:
 - French: grammatical, natural, modern; the target appears EXACTLY as given (spelling, accents, inflection), once.
 - The context makes the target the clearly best answer given the German hint; no other common word fits equally
   well unless it is listed in "alt".
@@ -191,10 +192,13 @@ Fix what is wrong; replace a sentence that cannot be fixed with a new one at the
 unchanged. Keep the number of sentences. A sentence with "target" is from a book and has the word in that form: keep
 "target" (and the form in the sentence) unless you replace the sentence.
 "review": one short German sentence saying what was wrong and what you changed ("nichts falsch" if nothing).
+"answer": only for a word with a QUESTION: answer it in the language it was asked in, as a good French teacher would:
+direct and concrete, usually 2-5 sentences, plain text, with a short French example where it helps. The question refers
+to the FLAGGED sentence as the learner saw it; quote it if you replaced it.
 
 Reply with JSON only, no prose, shaped:
 {{"<id>": {{"lemma": "...", "pos": "...", "gender": null, "gloss": "...", "meanings": ["..."],
-  "sentences": [{{"fr": "...", "de": "... [[...]] ...", "hint": "...", "alt": [], "target": "(only if given)"}}], "review": "..."}}}}
+  "sentences": [{{"fr": "...", "de": "... [[...]] ...", "hint": "...", "alt": [], "target": "(only if given)"}}], "review": "...", "answer": "(only with a QUESTION)"}}}}
 
 Words:
 {words}
@@ -204,6 +208,7 @@ Words:
 def review_flagged(args, data, out, out_path):
     """Words flagged in the app since their last review: a stronger model checks and fixes their sentences."""
     pp = data / "progress.json"
+    started = int(time.time())   # a flag or question changed while this runs is newer: it stays open for the next run
     flags = (json.loads(pp.read_text(encoding="utf-8")).get("flags") or {}) if pp.exists() else {}
     todo = [(i, f) for i, f in flags.items()
             if f.get("on") and i in out and f.get("t", 0) > out[i].get("reviewed", 0)]
@@ -219,7 +224,8 @@ def review_flagged(args, data, out, out_path):
                               + json.dumps({x: s.get(x) for x in ("fr", "de", "hint", "alt", "target") if s.get(x) is not None}, ensure_ascii=False)
                               for k, s in enumerate(e["sentences"]))
             head = {x: e.get(x) for x in ("lemma", "pos", "gender", "gloss", "meanings")}
-            blocks.append(f"{i} | target: {e['word']} | {json.dumps(head, ensure_ascii=False)}\n{sents}")
+            blocks.append(f"{i} | target: {e['word']} | {json.dumps(head, ensure_ascii=False)}\n{sents}"
+                          + (f"\n  QUESTION: {json.dumps(f['q'], ensure_ascii=False)}" if f.get("q") else ""))
         try:
             res = ask_claude(REVIEW_PROMPT.format(words="\n\n".join(blocks)), args.review_model)
         except Exception as e:
@@ -235,12 +241,20 @@ def review_flagged(args, data, out, out_path):
                 continue
             word, old = out[i]["word"], out[i]
             note = str(r.pop("review", "") or "").strip()
+            answer = str(r.pop("answer", "") or "").strip()
+            if f.get("q") and not answer:
+                print(f"  {word}: question not answered, tried again next run", flush=True)
+                continue
             entry = check(word, r)
             if not entry["sentences"]:   # nothing usable came back: keep the old sentences, try again next run
                 print(f"  {word}: review gave no usable sentences, kept", flush=True)
                 continue
             entry["word"] = word
-            entry["reviewed"] = int(time.time())
+            entry["reviewed"] = stamp = max(started, f.get("t", 0))
+            if f.get("q"):
+                entry["qa"] = (old.get("qa") or []) + [{"t": stamp, "q": f["q"], "a": answer, "fr": f.get("fr", "")}]
+            elif old.get("qa"):
+                entry["qa"] = old["qa"]
             entry["review"] = note
             # which sentence was flagged: the app shows that one (in its new version) with the note
             entry["review_idx"] = next((k for k, s in enumerate(old["sentences"]) if s["fr"] == f.get("fr")), 0)
@@ -424,6 +438,7 @@ def main():
     out_path = data / "sentences.json"
     out = json.loads(out_path.read_text(encoding="utf-8")) if out_path.exists() else {}
     redo = {w.strip() for w in args.redo.split(",") if w.strip()}
+    qa = {i: e["qa"] for i, e in out.items() if e.get("qa")}   # answered questions survive new sentences
     for w in words + extra:
         if w["word"] in redo:
             out.pop(w["id"], None)
@@ -508,6 +523,8 @@ def main():
                             s0["book"], s0["p"] = b["book"], b["p"]
                     if entry["sentences"]:
                         entry["word"] = w["word"]
+                        if w["id"] in qa:
+                            entry["qa"] = qa[w["id"]]
                         out[w["id"]] = entry
                         got += 1
             out_path.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")

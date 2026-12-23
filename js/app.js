@@ -8,6 +8,7 @@ import { STAGES, GRADUATE, LADDER, stageOf, replayAll, answer, grade } from "./s
 import { initReader, openLibrary, emptyReading, mergeReading, readingDays, key as formKey, DEFAULT_READ_PAGES, PAGE_WORDS } from "./reader.js";
 import { initStats, renderStats } from "./stats.js";
 import { initSystem, renderSystem } from "./system.js";
+import { initSuggestions } from "./suggestions.js";
 
 const $ = (id) => document.getElementById(id);
 const LS = {
@@ -405,7 +406,10 @@ function renderCard() {
   const more = (s.meanings ?? []).filter(Boolean);
   $("meanings").textContent = more.length ? `auch: ${more.join(", ")}` : "";
   $("review-note").hidden = !rv;
-  $("review-note-text").textContent = rv ? s.review || "Geprüft." : "";
+  // an answer usually names the word, so it only shows once the gap is filled (renderQa)
+  $("review-note-text").textContent = rv ? (s.review || "Geprüft.") + (newAnswer(s) ? " Antwort auf deine Frage: nach dem Lösen." : "") : "";
+  $("qa").innerHTML = "";
+  qaOpen = rv && newAnswer(s);
   renderStage();
   renderFlag();
   $("pos").textContent = "";
@@ -539,6 +543,7 @@ function afterAnswer() {
     const st = stage(id);
     return `<span class="chip" title="${st}"><i style="background:var(--st-${st})"></i>${esc(byId.get(id)?.word ?? "")}</span>`;
   }).join("");
+  renderQa();
   renderStage();
   $("next").textContent = "Next";
   renderStages();
@@ -547,8 +552,9 @@ function afterAnswer() {
 }
 
 // ---------- flag: "something is wrong with this sentence" ----------
-// Stored in progress.json (flags: id -> {t, on, fr}); tools/make_sentences.py --flagged has Opus check the word's
+// Stored in progress.json (flags: id -> {t, on, fr, q}); tools/make_sentences.py --flagged has Opus check the word's
 // sentences and sets "reviewed" on the entry. A flag older than that review counts as done.
+// q: an optional question about the word or its context; the answers stay on the entry (qa: [{t, q, a, fr}]).
 
 const flagOpen = (id) => { const f = progress.flags?.[id]; return !!f?.on && f.t > (sentences[id]?.reviewed ?? 0); };
 // reviewed after a flag and not yet answered since: comes first in the next session, with Opus's note
@@ -561,8 +567,37 @@ function renderFlag() {
   const on = flagOpen(current), b = $("flag");
   b.setAttribute("aria-pressed", String(on));
   b.title = on ? "Flagged: the next run checks this word's sentences with Opus. Tap to unflag."
-    : "Something wrong with this sentence? Flag it: the next run checks it with Opus";
+    : "Something wrong, or a question? Flag the sentence: the next run checks it with Opus";
+  $("flag-form").hidden = !on;
+  $("flag-q").value = on ? progress.flags[current].q ?? "" : "";
 }
+
+/** The last review answered a question (it came with the entry's newest answer). */
+const newAnswer = (s) => !!s.qa?.length && s.qa.at(-1).t === s.reviewed;
+let qaOpen = false;
+/** Your questions about this word with Opus's answers, newest first; a new answer is unfolded. */
+function renderQa() {
+  $("qa").innerHTML = [...(sentences[current].qa ?? [])].reverse()
+    .map((x, i) => `<details${qaOpen && !i ? " open" : ""}><summary>${esc(x.q)}</summary><p>${esc(x.a)}</p></details>`).join("");
+}
+
+// the question is kept while typing, so going on to the next card doesn't lose it
+$("flag-q").addEventListener("input", () => {
+  if (!current || !flagOpen(current)) return;
+  const f = progress.flags[current], q = $("flag-q").value.trim();
+  progress.flags[current] = { t: nowS(), on: 1, fr: f.fr, ...(q ? { q } : {}) };
+  saveSoon();
+});
+$("flag-q").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("flag-form").requestSubmit(); }
+});
+$("flag-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (!$("flag-q").value.trim()) return;
+  saveSoon(500);
+  feedback("Question saved · answered in the next run", "alt");
+  (phase === "shown" ? $("next") : $("gap"))?.focus();
+});
 
 $("flag").addEventListener("click", () => {
   if (!current) return;
@@ -571,7 +606,7 @@ $("flag").addEventListener("click", () => {
   saveSoon(1000);
   renderFlag();
   feedback(on ? "Flagged · checked with Opus in the next run" : "Flag removed", "alt");
-  (phase === "shown" ? $("next") : $("gap"))?.focus();
+  (on ? $("flag-q") : phase === "shown" ? $("next") : $("gap"))?.focus();
 });
 
 function feedback(text, cls) { const f = $("feedback"); f.textContent = text; f.className = `feedback ${cls}`; }
@@ -722,12 +757,14 @@ $("wl-home").addEventListener("click", () => home());
 const toHome = () => { if (words.length) { if (saveTimer) saveNow(); home(); } };
 for (const b of ["to-home", "done-home", "logo-home"]) $(b).addEventListener("click", toHome);
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && phase === "shown" && !$("settings").open && !$("goal-dlg").open && current) { e.preventDefault(); check(); }
+  if (e.key === "Enter" && phase === "shown" && !$("settings").open && !$("goal-dlg").open && current && !e.target.closest?.("#flag-form, #qa, #flag")) { e.preventDefault(); check(); }
 });
 document.addEventListener("visibilitychange", () => { if (document.hidden && saveTimer) saveNow(); });
 
 // settings
 const dlg = $("settings"), form = $("settings-form");
+const suggestions = initSuggestions({ app: "french-trainer", config });
+suggestions.mount($("suggest"));
 function openSettings() {
   const { repo, token } = config();
   form.repo.value = repo || "nicolasstephan/french-data";
@@ -738,6 +775,7 @@ function openSettings() {
   $("theme-mode").value = getThemeMode();
   $("style-mode").innerHTML = STYLES.map((s) => `<option value="${s.id}">${s.label}</option>`).join("");
   $("style-mode").value = getStyle();
+  suggestions.refresh();
   dlg.showModal();
 }
 $("settings-open").addEventListener("click", openSettings);

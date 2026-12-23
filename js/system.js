@@ -131,7 +131,7 @@ function cards(n) {
     ] },
     { k: "run", t: "Daily run", r: "scheduled task, 13:00 and after logon or wake", li: [
       "Adds the reader words to the queue.",
-      "Has Opus check and fix sentences you flagged with ⚑.",
+      "Has Opus check and fix sentences you flagged with ⚑, and answer the question you typed with the flag.",
       "Writes sentences for new words (Sonnet). A word from a book gets the book's own sentence as its first one (shortened to a full sentence of at most 20 words). A word only enters practice once it has sentences.",
       "Finds alternatives: other words that are also right in a gap.",
       "Keeps the book's translations and glossary 30 pages ahead.",
@@ -157,7 +157,7 @@ function cards(n) {
       `Stage by stability: <b>young</b> under 7 days (${n.young.toLocaleString()}), <b>familiar</b> 7–30 days (${n.familiar.toLocaleString()}), <b>known</b> 30 days or more (${n.known.toLocaleString()}). Days start at 4:00.`,
     ] },
     { k: "next", t: "Which card comes next", r: "checked in this order before every card", ol: [
-      "A word Opus fixed after your ⚑ flag, with the new sentence and Opus's note.",
+      "A word Opus fixed after your ⚑ flag, with the new sentence and Opus's note (and the answer to your question, once the gap is filled).",
       "A ladder word whose turn has come.",
       "A new word, if the queue allows one and today's pacing says it is time.",
       `Due reviews and waiting half-learned words, oldest first (reviews first while the ladder is full).`,

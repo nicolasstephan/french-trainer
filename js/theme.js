@@ -28,6 +28,23 @@ const known = (id) => STYLES.some((s) => s.id === id);
 const fromUrl = new URLSearchParams(location.search).get("style");
 if (known(fromUrl)) try { localStorage.setItem(STYLE_KEY, fromUrl); } catch { /* private mode */ }
 
+/** A link to this page that carries the current view settings (theme, style and the keys `match` accepts) in
+ *  #view=..., applied by theme-init.js on open. For handing Nicolas's exact view to a chat in another Chrome
+ *  profile. Keys that look like secrets are never included. */
+export function viewLink(match = () => false) {
+  const out = {};
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (/token|secret|password|auth|apikey/i.test(k)) continue;
+      if (k === THEME_KEY || k === STYLE_KEY || match(k)) out[k] = localStorage.getItem(k);
+    }
+  } catch { /* storage blocked: link without settings */ }
+  const bytes = new TextEncoder().encode(JSON.stringify(out));
+  const b64 = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return `${location.origin}${location.pathname}${location.search}#view=${b64}`;
+}
+
 export const getThemeMode = () => { try { return localStorage.getItem(THEME_KEY) || "system"; } catch { return "system"; } };
 export function setThemeMode(mode) {
   try { localStorage.setItem(THEME_KEY, mode); } catch { /* private mode: session only */ }

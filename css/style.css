@@ -78,6 +78,16 @@ button.danger { color: var(--bad); }
   font-size: .9rem; line-height: 1.45; color: var(--text-mid); }
 .review-note b { display: block; font-weight: 600; color: var(--text); margin-bottom: 2px; }
 .review-note[hidden] { display: none; }
+/* ⚑ pressed: optional question to Opus; its answers show once the card is answered */
+.flag-form { display: grid; grid-template-columns: 1fr auto; gap: 6px 8px; align-items: end; margin: 12px 0 0; }
+.flag-form[hidden] { display: none; }
+.flag-form label { grid-column: 1 / -1; font-size: .85rem; color: var(--text-mid); }
+.flag-form textarea { font: inherit; font-size: 16px; width: 100%; min-width: 0; padding: 8px 10px; resize: vertical;
+  background: var(--input-bg); color: var(--text); border: 1px solid var(--input-border); border-radius: 6px; }
+.qa details { margin: 12px 0 0; padding: 8px 12px; border: 1px solid var(--sec-border); border-radius: 8px;
+  font-size: .9rem; line-height: 1.45; color: var(--text-mid); }
+.qa summary { cursor: pointer; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.qa p { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .goal-dlg { max-width: 380px; }
 .goal-dlg button { white-space: nowrap; }
 .goal-dlg p { margin: 0; line-height: 1.45; }

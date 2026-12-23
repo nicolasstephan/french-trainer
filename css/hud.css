@@ -29,3 +29,4 @@
 [data-style="hud"] .sy-title, [data-style="hud"] .sy-ct { font-family: var(--display); letter-spacing: .04em; }
 [data-style="hud"] .sy-card { border-radius: 0; }
 [data-style="hud"] .sy-box { rx: 0; }
+[data-style="hud"] .flag-form textarea, [data-style="hud"] .qa details { border-radius: 0; }

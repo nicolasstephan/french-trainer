@@ -160,7 +160,7 @@
       <div class="goal-bar session-bar" title="Daily goal"><span id="session-fill"></span></div>
       <div class="card cloze-card">
         <div class="meta"><span id="stage" class="stage-tag"></span><span id="pos" class="dim"></span>
-          <button type="button" class="flag-btn" id="flag" aria-pressed="false" title="Something wrong with this sentence? Flag it: the next run checks it with Opus">⚑</button></div>
+          <button type="button" class="flag-btn" id="flag" aria-pressed="false" title="Something wrong, or a question? Flag the sentence: the next run checks it with Opus">⚑</button></div>
         <form id="answer-form" autocomplete="off">
           <p class="sentence" id="sentence"></p>
         </form>
@@ -168,6 +168,12 @@
         <p class="meanings" id="meanings" lang="de"></p>
         <div class="review-note" id="review-note" hidden><b>⚑ Checked by Opus</b> <span id="review-note-text" lang="de"></span></div>
         <p class="feedback" id="feedback" role="status"></p>
+        <form class="flag-form" id="flag-form" hidden>
+          <label for="flag-q">Flagged. Question about the word or its context? (optional)</label>
+          <textarea id="flag-q" rows="2" maxlength="1000" enterkeyhint="send" placeholder="e.g. Why not “savoir” here?"></textarea>
+          <button type="submit" class="ghost" id="flag-send">Ask</button>
+        </form>
+        <div class="qa" id="qa"></div>
         <div class="related" id="related"></div>
       </div>
       <div class="actions">
@@ -243,6 +249,7 @@
         <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
       </select></label>
       <label>Style<select id="style-mode"></select></label>
+      <div id="suggest"></div>
       <div class="dialog-actions">
         <button type="button" class="ghost danger" id="disconnect">Disconnect</button>
         <span class="spacer"></span>
