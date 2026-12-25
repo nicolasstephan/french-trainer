@@ -57,6 +57,11 @@ button.danger { color: var(--bad); }
 .flag-btn[aria-pressed="true"] { opacity: 1; color: var(--text); }
 .stage-tag { font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; padding: 2px 8px; border-radius: 99px;
   border: 1px solid currentColor; }
+.seen { font-size: .72rem; color: var(--text-dim); white-space: nowrap; }
+@media (max-width: 560px) {   /* phone: word info after the answer on its own line */
+  .meta { flex-wrap: wrap; }
+  .meta #pos:not(:empty) { order: 1; flex-basis: 100%; }
+}
 .hint { font-size: 1.15rem; color: var(--text-mid); margin: 14px 0 6px; }
 .sentence { font-size: 1.45rem; line-height: 1.7; margin: 14px 0 0; }
 .gap { font: inherit; font-family: var(--mono); font-size: 1.3rem; color: var(--text); background: var(--input-bg);

@@ -411,6 +411,7 @@ function renderCard() {
   $("qa").innerHTML = "";
   qaOpen = rv && newAnswer(s);
   renderStage();
+  renderSeen();
   renderFlag();
   $("pos").textContent = "";
   feedback("", "");
@@ -427,6 +428,13 @@ function renderStage() {
     ? " " + "●".repeat(c.level) + "○".repeat(GRADUATE - c.level) : "";
   $("stage").textContent = st + pips;
   $("stage").style.color = `var(--st-${st})`;
+}
+
+/** When the word was last practiced (Lingvist or app); set once per card, so answering it doesn't change it to "now". */
+function renderSeen() {
+  const c = cards.get(current);
+  $("seen").textContent = c.reps ? `last seen ${ago(c.last)}` : "first time";
+  $("seen").title = c.reps ? new Date(c.last * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "";
 }
 
 /** The gap is as wide as the answer or what's typed, whichever is longer (in the gap's own font). */
@@ -649,7 +657,8 @@ function ago(t) {
   const s = nowS() - t;
   if (s < 3600) return `${Math.max(1, Math.round(s / 60))} min ago`;
   if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-  return `${Math.round(s / 86400)} days ago`;
+  const d = Math.round(s / 86400);
+  return `${d} day${d > 1 ? "s" : ""} ago`;
 }
 
 function wordRows() {

@@ -32,6 +32,7 @@ Lingvist-style learning ladder + FSRS-6 for long-term memory. Lingvist's own rul
 - **Stages:** `new` (never right), `learning` (ladder), then by stability: `young` < 7 d, `familiar` < 30 d, `known` ≥ 30 d.
 - State is never stored: each card's log (`words.json` history from Lingvist + `progress.json` log from the app) is replayed, so rule changes re-schedule everything.
 - Order: in-flight ladder cards whose turn has come, then due reviews / waiting cards (oldest first), then the in-flight card whose turn comes next (no waiting).
+- **Last seen:** next to the stage tag, each card says when the word was last practiced (Lingvist or app; "first time" for a new word); hover for the date.
 - Local test: serve `D:\work\private` and open `/French%20Trainer/?local`; `window.__ft` exposes the current target, card and iteration.
 
 ### Word list
