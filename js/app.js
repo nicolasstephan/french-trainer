@@ -4,7 +4,7 @@
 import { GitHubStore } from "./github-store.js";
 import { STYLES, getStyle, setStyle, getThemeMode, setThemeMode } from "./theme.js";
 import { checkForUpdate } from "./update-check.js";
-import { STAGES, GRADUATE, LADDER, stageOf, replayAll, answer, grade } from "./srs.js";
+import { STAGES, GRADUATE, LADDER, stageOf, replayAll, answer, grade, reviewOrder, daysUntil } from "./srs.js";
 import { initReader, openLibrary, emptyReading, mergeReading, readingDays, key as formKey, DEFAULT_READ_PAGES, PAGE_WORDS } from "./reader.js";
 import { initStats, renderStats } from "./stats.js";
 import { initSystem, renderSystem } from "./system.js";
@@ -326,8 +326,8 @@ const playable = () => words.filter((w) => sentences[w.id]?.sentences?.length).m
 // At most FLIGHT cards are on the ladder at once; past that the gaps are filled with reviews.
 const SESSION = 3600, FLIGHT = 8;
 
-/** 1. in-flight ladder cards whose turn has come, 2. due reviews / waiting half-learned cards (oldest first;
- *  reviews first while the ladder is full), 3. with nothing due: the in-flight card whose turn comes next. */
+/** 1. in-flight ladder cards whose turn has come, 2. due reviews / waiting half-learned cards (reviewOrder: words in
+ *  rotation, then the backlog; reviews first while the ladder is full), 3. with nothing due: the in-flight card whose turn comes next. */
 function pick(ahead = false) {
   const now = nowS();
   const c = (id) => cards.get(id);
@@ -337,16 +337,17 @@ function pick(ahead = false) {
   const inFlight = (id) => learning(id) && c(id).reps > 0 && now - c(id).last < SESSION;
   const flying = all.filter(inFlight).length;
   const byIter = (a, b) => c(a).dueIter - c(b).dueIter, byDue = (a, b) => c(a).due - c(b).due;
+  const order = reviewOrder(now), byNeed = (a, b) => order(c(a), c(b));
   const turn = ids.filter((id) => inFlight(id) && c(id).dueIter <= iter).sort(byIter);
-  const reviews = ids.filter((id) => !learning(id) && c(id).due <= now).sort(byDue);
-  const waiting = ids.filter((id) => learning(id) && !inFlight(id) && !unseen(id)).sort(byDue);
+  const reviews = ids.filter((id) => !learning(id) && c(id).due <= now).sort(byNeed);
+  const waiting = ids.filter((id) => learning(id) && !inFlight(id) && !unseen(id)).sort(byNeed);
   // new words from the queue, in queue order, only while there is capacity (newWordCapacity)
   const cap = newWordCapacity();
   // book look-ahead and tapped words first (together, in queue order); Lexique frequency words only after them
   const tier = (id) => (byId.get(id).source === "freq" ? 1 : 0);
   const byRank = (a, b) => tier(a) - tier(b) || (byId.get(a).rank ?? 1e9) - (byId.get(b).rank ?? 1e9);
   const fresh = cap.okAnyPace ? ids.filter(unseen).sort(byRank) : [];
-  const fill = flying >= FLIGHT ? [...reviews, ...waiting] : [...reviews, ...waiting].sort(byDue);
+  const fill = flying >= FLIGHT ? [...reviews, ...waiting] : [...reviews, ...waiting].sort(byNeed);
   const soonest = ids.filter(inFlight).sort(byIter);
   const reviewed = ids.filter(reviewPending);
   return reviewed[0] ?? turn[0] ?? (cap.ok ? fresh[0] : null) ?? fill[0] ?? soonest[0] ?? fresh[0]
@@ -518,7 +519,7 @@ function check() {
     const c = cards.get(current);
     feedback((missed ? ""
       : c.level < GRADUATE ? `Correct · ${c.level}/${GRADUATE} · again in ${LADDER[c.level]} cards`
-      : `Correct · next in ${until(c.due)}`), "good");
+      : `Correct · next ${until(c.due)}`), "good");
     afterAnswer();
     return;
   }
@@ -536,10 +537,8 @@ function check() {
 }
 
 function until(due) {
-  const s = due - nowS();
-  if (s < 3600) return `${Math.round(s / 60)} min`;
-  if (s < 86400) return `${Math.round(s / 3600)} h`;
-  return `${Math.round(s / 86400)} days`;
+  const d = daysUntil(due, nowS());
+  return d < 1 ? "today" : d === 1 ? "tomorrow" : `in ${d} days`;
 }
 
 function afterAnswer() {
@@ -669,7 +668,7 @@ function wordRows() {
     else if (!s.sentences?.length) when = "no sentence yet";
     else if (!c.reps) when = "not practiced";
     else if (c.level < GRADUATE) when = c.dueIter <= iter ? "due now" : `in ${c.dueIter - iter} cards`;
-    else when = c.due <= nowS() ? "due now" : `in ${until(c.due)}`;
+    else when = c.due <= nowS() ? "due now" : until(c.due);
     return { w: w.word, gloss: s.gloss ?? "", lemma: s.lemma ?? "", st, c, fails: c.reps - c.ok, when,
       playable: !!s.sentences?.length, rank: w.rank ?? 1e9 };
   });

@@ -31,7 +31,7 @@ Lingvist-style learning ladder + FSRS-6 for long-term memory. Lingvist's own rul
 - **Long term:** FSRS-6 updates stability S and difficulty D on every answer; next review when predicted recall drops to 90 %. The weights are **fitted to your own answers** (`tools/fit_fsrs.py`, Lingvist + app; needs `pip install fsrs-rs-python==0.9.3`; `--write` puts them into `js/srs.js`). The FSRS defaults overestimated your recall by 5-15 points (intervals ~1.5x too long); the fitted model matches your real results within 1-3 points up to 120 days. Refit every few months. Days start at 4:00 local time.
 - **Stages:** `new` (never right), `learning` (ladder), then by stability: `young` < 7 d, `familiar` < 30 d, `known` ≥ 30 d.
 - State is never stored: each card's log (`words.json` history from Lingvist + `progress.json` log from the app) is replayed, so rule changes re-schedule everything.
-- Order: in-flight ladder cards whose turn has come, then due reviews / waiting cards (oldest first), then the in-flight card whose turn comes next (no waiting).
+- Order: in-flight ladder cards whose turn has come, then due reviews / waiting cards (`reviewOrder` in `js/srs.js`: words that came due in the last 14 days, least stable first; then the older backlog, most recently seen first), then the in-flight card whose turn comes next (no waiting).
 - **Last seen:** next to the stage tag, each card says when the word was last practiced (Lingvist or app; "first time" for a new word); hover for the date.
 - Local test: serve `D:\work\private` and open `/French%20Trainer/?local`; `window.__ft` exposes the current target, card and iteration.
 

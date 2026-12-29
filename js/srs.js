@@ -14,6 +14,8 @@
 //   (averages of Anki users) overestimated your recall by 5-15 points, so intervals were ~1.5x too long.
 //   With the fitted weights the prediction matches your real results, so 90 % means 90 %.
 //   Days count from 4:00 local time (as in the fit and in Anki); answers on the same day are short-term reviews.
+//   A review is due from the start of its day (4:00), not at the hour of the last answer: "tomorrow" is due all day.
+// Which due card first: see reviewOrder. Promised words come back on their day; the old backlog fills the rest.
 //
 // State is never stored: it is rebuilt by replaying a card's answer log [[unix s, ok], ...]
 // (Lingvist history from words.json + answers in this app). Changing the rules here re-schedules everything.
@@ -34,6 +36,10 @@ export const recall = (t, s) => Math.pow(1 + (FACTOR * t) / s, DECAY);
 const interval = (s, r = RETENTION) => (s / FACTOR) * (Math.pow(r, 1 / DECAY) - 1);
 /** Day number, days starting at 4:00 local time. */
 const dayNo = (t) => Math.floor((t - new Date(t * 1000).getTimezoneOffset() * 60 - 4 * 3600) / DAY);
+/** 4:00 local time of day number n (unix s). */
+const dayStart = (n) => { const t = n * DAY + 4 * 3600; return t + new Date(t * 1000).getTimezoneOffset() * 60; };
+/** Days from now until `due` (0 = today or overdue, 1 = tomorrow). */
+export const daysUntil = (due, now) => Math.max(0, dayNo(due) - dayNo(now));
 
 function fsrs(c, g, now) {
   if (!c.s) { c.s = W[g - 1]; c.d = d0(g); return; }
@@ -76,9 +82,20 @@ export function answer(c, ok, now, iter) {
     c.dueIter = iter + LADDER[ok ? c.level : 0] + 1;   // a missed card comes back soon
     c.due = now;                                          // ladder cards are due by iteration, not time
   } else {
-    c.due = now + Math.min(Math.max(interval(c.s), 1), MAX_DAYS) * DAY;
+    c.due = dayStart(dayNo(now) + Math.min(Math.max(Math.round(interval(c.s)), 1), MAX_DAYS));
   }
   return c;
+}
+
+export const FRESH_DAYS = 14;   // due (or left half-learned) at most this long ago = still in rotation; older = backlog
+
+/** Sort order for due reviews and waiting half-learned cards (their due is the last answer).
+ *  1. In rotation (due within FRESH_DAYS): least stable first, so yesterday's words come back before anything else;
+ *     if a day is too short for all of them, the well-known ones wait, which costs the least.
+ *  2. Backlog: most recently seen first. (Oldest due first would hide every word behind the backlog for weeks.) */
+export function reviewOrder(now) {
+  const old = (c) => (now - c.due > FRESH_DAYS * DAY ? 1 : 0);
+  return (a, b) => old(a) - old(b) || (old(a) ? b.last - a.last : a.s - b.s || a.due - b.due);
 }
 
 /** All cards from their answer logs ({id: [[unix s, ok], ...]}), replayed in global time order so the

@@ -2,7 +2,7 @@
 // Boxes = where a word is; arrows = what moves it on. Below: one card per box, plus the card order and grading.
 // Keep it true to the code: the numbers come from srs.js and app.js (passed in initSystem); when a rule changes there,
 // check the wording here too. Live counts (top right of each box) come from the current card states.
-import { LADDER, GRADUATE, RETENTION, stageOf } from "./srs.js";
+import { LADDER, GRADUATE, RETENTION, FRESH_DAYS, stageOf } from "./srs.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -150,7 +150,7 @@ function cards(n) {
     ] },
     { k: "long", t: "Long term", r: `${(n.young + n.familiar + n.known).toLocaleString()} words · ${n.due.toLocaleString()} due now`, li: [
       "FSRS-6 tracks two numbers per word: <b>stability</b> (days until your recall drops to 90 %) and <b>difficulty</b>.",
-      `The next review comes when your predicted recall falls to <b>${pct(RETENTION)}</b>: at least 1 day, at most 365.`,
+      `The next review comes when your predicted recall falls to <b>${pct(RETENTION)}</b>: at least 1 day, at most 365. It is due from 4:00 on its day.`,
       "<b>Right</b>: stability grows, so the next gap is longer. A second review on the same day changes little.",
       `<b>Miss</b>: back to ladder level ${GRADUATE - 1}; one right answer brings it back.`,
       "The weights are fitted to your own answers (<code>tools/fit_fsrs.py</code>), so 90 % means 90 % for you.",
@@ -160,7 +160,8 @@ function cards(n) {
       "A word Opus fixed after your ⚑ flag, with the new sentence and Opus's note (and the answer to your question, once the gap is filled).",
       "A ladder word whose turn has come.",
       "A new word, if the queue allows one and today's pacing says it is time.",
-      `Due reviews and waiting half-learned words, oldest first (reviews first while the ladder is full).`,
+      `Words in rotation: reviews and half-learned words that came due in the last ${FRESH_DAYS} days, weakest first. So a word shown as <i>next tomorrow</i> comes back tomorrow.`,
+      `The backlog (due longer ago) fills the rest of the day, most recently seen first. While the ladder is full, reviews go before half-learned words.`,
       "The ladder word whose turn comes next, a little early.",
       "Nothing left: <i>Nothing due</i>. <i>Practice ahead</i> takes the words due soonest.",
     ], foot: "Never the same card twice in a row, unless it is the only one." },
