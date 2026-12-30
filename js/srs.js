@@ -18,7 +18,7 @@
 // Which due card first: see reviewOrder. Promised words come back on their day; the old backlog fills the rest.
 //
 // State is never stored: it is rebuilt by replaying a card's answer log [[unix s, ok], ...]
-// (Lingvist history from words.json + answers in this app). Changing the rules here re-schedules everything.
+// (Lingvist history from words.json, see keepsHistory, + answers in this app). Changing the rules here re-schedules everything.
 
 export const DAY = 86400;
 export const LADDER = [2, 4, 8, 16, 32];   // cards in between until the next sighting at level 0..4
@@ -97,6 +97,12 @@ export function reviewOrder(now) {
   const old = (c) => (now - c.due > FRESH_DAYS * DAY ? 1 : 0);
   return (a, b) => old(a) - old(b) || (old(a) ? b.last - a.last : a.s - b.s || a.due - b.due);
 }
+
+/** Words answered only in Lingvist start over as new words (Nicolas, 2026-12-30): their Lingvist history counts only
+ *  if the word was also answered in this app before FRESH_START. The date is fixed, so the old history does not come
+ *  back once such a word gets its first answer here. Only scheduling ignores it; words.json and Stats keep it. */
+export const FRESH_START = 1798621395;
+export const keepsHistory = (log) => !!log?.some((e) => e[0] < FRESH_START);
 
 /** All cards from their answer logs ({id: [[unix s, ok], ...]}), replayed in global time order so the
  *  iteration counter is right. Returns { cards: Map(id -> state), iter: answers so far }. */

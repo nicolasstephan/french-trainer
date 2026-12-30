@@ -4,7 +4,7 @@
 import { GitHubStore } from "./github-store.js";
 import { STYLES, getStyle, setStyle, getThemeMode, setThemeMode } from "./theme.js";
 import { checkForUpdate } from "./update-check.js";
-import { STAGES, GRADUATE, LADDER, stageOf, replayAll, answer, grade, reviewOrder, daysUntil } from "./srs.js";
+import { STAGES, GRADUATE, LADDER, stageOf, replayAll, answer, grade, reviewOrder, daysUntil, keepsHistory } from "./srs.js";
 import { initReader, openLibrary, emptyReading, mergeReading, readingDays, key as formKey, DEFAULT_READ_PAGES, PAGE_WORDS } from "./reader.js";
 import { initStats, renderStats } from "./stats.js";
 import { initSystem, renderSystem } from "./system.js";
@@ -108,6 +108,9 @@ function start() {
   home();
 }
 
+/** The Lingvist answers that count for a word: none if it was never practiced in this app (it starts as a new word). */
+const pastOf = (w) => (w.history?.length && keepsHistory(progress.log[w.id]) ? w.history : []);
+
 /** Lookup maps + scheduler state from words, sentences and the answer logs. */
 function index() {
   byId = new Map(words.map((w) => [w.id, w]));
@@ -121,7 +124,7 @@ function index() {
   }
   // the reading goal counts from the first day this version runs (older days: cards only)
   if (!progress.reading.since) progress.reading.since = today();
-  ({ cards, iter } = replayAll(Object.fromEntries(words.map((w) => [w.id, [...(w.history ?? []), ...(progress.log[w.id] ?? [])]]))));
+  ({ cards, iter } = replayAll(Object.fromEntries(words.map((w) => [w.id, [...pastOf(w), ...(progress.log[w.id] ?? [])]]))));
 }
 
 const stage = (id) => stageOf(cards.get(id));
@@ -285,11 +288,11 @@ const RECENT = 50;            // answers that decide today's capacity
 const ACC_NONE = 0.75, ACC_FULL = 0.9, STRUGGLE = 3, REVIEWS_FIRST = 15;
 const unseen = (id) => cards.get(id).reps === 0;
 
-/** New words introduced today (first answer today, no Lingvist history). */
+/** New words introduced today (first answer today, no Lingvist history that counts). */
 function newToday() {
   let n = 0;
   for (const [id, log] of Object.entries(progress.log)) {
-    if (log.length && !byId.get(id)?.history?.length && dayKey(log[0][0]) === today()) n++;
+    if (log.length && !(byId.has(id) && pastOf(byId.get(id)).length) && dayKey(log[0][0]) === today()) n++;
   }
   return n;
 }
@@ -326,6 +329,17 @@ const playable = () => words.filter((w) => sentences[w.id]?.sentences?.length).m
 // At most FLIGHT cards are on the ladder at once; past that the gaps are filled with reviews.
 const SESSION = 3600, FLIGHT = 8;
 
+/** Order of the new-word queue: book look-ahead and tapped words first (together, by rank), then the words known only
+ *  from Lingvist (in the order Lingvist introduced them), then Lexique frequency words. */
+function byQueue(a, b) {
+  const key = (id) => {
+    const w = byId.get(id);
+    return w.extra ? [w.source === "freq" ? 2 : 0, w.rank ?? 1e9] : [1, w.history?.[0]?.[0] ?? 1e12];
+  };
+  const x = key(a), y = key(b);
+  return x[0] - y[0] || x[1] - y[1];
+}
+
 /** 1. in-flight ladder cards whose turn has come, 2. due reviews / waiting half-learned cards (reviewOrder: words in
  *  rotation, then the backlog; reviews first while the ladder is full), 3. with nothing due: the in-flight card whose turn comes next. */
 function pick(ahead = false) {
@@ -343,10 +357,7 @@ function pick(ahead = false) {
   const waiting = ids.filter((id) => learning(id) && !inFlight(id) && !unseen(id)).sort(byNeed);
   // new words from the queue, in queue order, only while there is capacity (newWordCapacity)
   const cap = newWordCapacity();
-  // book look-ahead and tapped words first (together, in queue order); Lexique frequency words only after them
-  const tier = (id) => (byId.get(id).source === "freq" ? 1 : 0);
-  const byRank = (a, b) => tier(a) - tier(b) || (byId.get(a).rank ?? 1e9) - (byId.get(b).rank ?? 1e9);
-  const fresh = cap.okAnyPace ? ids.filter(unseen).sort(byRank) : [];
+  const fresh = cap.okAnyPace ? ids.filter(unseen).sort(byQueue) : [];
   const fill = flying >= FLIGHT ? [...reviews, ...waiting] : [...reviews, ...waiting].sort(byNeed);
   const soonest = ids.filter(inFlight).sort(byIter);
   const reviewed = ids.filter(reviewPending);
@@ -646,8 +657,8 @@ function renderStages() {
 
 // ---------- word list: every card with its status, sortable ----------
 
-const STATUS = ["queued", ...STAGES];   // queued = new word waiting in extra_words.json, not seen yet
-const statusOf = (id) => (unseen(id) && byId.get(id)?.extra ? "queued" : stage(id));
+const STATUS = ["queued", ...STAGES];   // queued = new word not seen in this app yet (extra_words.json or Lingvist only)
+const statusOf = (id) => (unseen(id) ? "queued" : stage(id));
 const stColor = (st) => `var(--st-${st === "queued" ? "new" : st})`;
 const wl = { sort: LS.get("ft.wlSort", "status"), rev: false, filter: new Set(), q: "" };
 const WL_MAX = 600;
@@ -661,16 +672,17 @@ function ago(t) {
 }
 
 function wordRows() {
+  const pos = new Map(words.map((w) => w.id).filter(unseen).sort(byQueue).map((id, i) => [id, i + 1]));
   return words.map((w) => {
     const c = cards.get(w.id), s = sentences[w.id] ?? {}, st = statusOf(w.id);
     let when;
-    if (st === "queued") when = `queue #${w.rank ?? "?"}`;
+    if (st === "queued") when = `queue #${pos.get(w.id)}`;
     else if (!s.sentences?.length) when = "no sentence yet";
     else if (!c.reps) when = "not practiced";
     else if (c.level < GRADUATE) when = c.dueIter <= iter ? "due now" : `in ${c.dueIter - iter} cards`;
     else when = c.due <= nowS() ? "due now" : until(c.due);
     return { w: w.word, gloss: s.gloss ?? "", lemma: s.lemma ?? "", st, c, fails: c.reps - c.ok, when,
-      playable: !!s.sentences?.length, rank: w.rank ?? 1e9 };
+      playable: !!s.sentences?.length, rank: pos.get(w.id) ?? 1e9 };
   });
 }
 

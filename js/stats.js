@@ -2,7 +2,7 @@
 // (Lingvist history in words.json + this app's answers in progress.json). Plain SVG; every color is a CSS variable,
 // so the charts follow theme and style switches without a redraw. Each chart has a hover/keyboard tooltip and a
 // table view. One range filter at the top scopes every chart except the forecast (which looks ahead).
-import { STAGES, GRADUATE, blank, answer, stageOf } from "./srs.js";
+import { STAGES, GRADUATE, blank, answer, stageOf, FRESH_START, keepsHistory } from "./srs.js";
 
 const $ = (id) => document.getElementById(id);
 const nowS = () => Math.floor(Date.now() / 1000);
@@ -50,6 +50,8 @@ function history() {
   const log = ctx.progress().log, all = [];
   for (const w of ctx.words()) {
     for (const [t, ok] of w.history ?? []) all.push([t, ok, w.id, null]);
+    // Lingvist-only words start over as new words: the past stays in the charts, the stage resets on that day
+    if (w.history?.length && !keepsHistory(log[w.id])) all.push([FRESH_START, null, w.id, null]);
     for (const [t, ok, day] of log[w.id] ?? []) all.push([t, ok, w.id, day ?? null]);
   }
   all.sort((a, b) => a[0] - b[0]);
@@ -60,6 +62,12 @@ function history() {
     const k = ctx.dayKey(t);
     if (prev && k !== prev) snaps.push([prev, { ...n }]);
     prev = k;
+    if (ok === null) {
+      const o = st.get(id);
+      if (o) n[o]--;
+      n.new++; st.set(id, "new"); cards.set(id, blank());
+      return;
+    }
     let c = cards.get(id);
     if (!c) cards.set(id, (c = blank()));
     const review = c.reps > 0 && c.level >= GRADUATE;   // a long-term review (FSRS aims for 90 % here)
