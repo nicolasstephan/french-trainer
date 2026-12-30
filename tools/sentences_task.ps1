@@ -1,6 +1,7 @@
 # Turns words you added in the reader into cards, has Opus check sentences you flagged (flag button), generates missing cloze sentences (at most 120 words a run,
 # one batch at a time), keeps the reader's glossary and sentence translations 30 pages ahead, adds alternatives,
-# and pushes it all to french-data (the phone gets them on its next load or sync).
+# and pushes it all to french-data (the phone gets them on its next load or sync). Last step: checks whether the
+# learning is on track (check_track.mjs); if not, the app's home screen and a Windows notification say so.
 #
 #   powershell -File tools\sentences_task.ps1 -Register     # once: Windows task, daily at 13:00, at logon and on wake
 #   powershell -File tools\sentences_task.ps1               # run (what the task runs; skipped if a run began < 2 h ago)
@@ -60,12 +61,29 @@ $py = (Get-Command python -ErrorAction SilentlyContinue).Source
 if (-not $py) { "$(Get-Date -Format s) python not found" | Out-File $log -Append -Encoding utf8; exit 1 }
 "--- $(Get-Date -Format s) start" | Out-File $log -Append -Encoding utf8
 & git -C $Data pull -q --ff-only 2>&1 | Out-File $log -Append -Encoding utf8
-& $py (Join-Path $Tools "add_words.py") --tapped-only --no-sentences --push 2>&1 | Out-File $log -Append -Encoding utf8
+$failed = @()
+function Invoke-Step([string]$Name, [string]$Script, [string[]]$Arguments) {
+    & $py (Join-Path $Tools $Script) @Arguments 2>&1 | Out-File $log -Append -Encoding utf8
+    if ($LASTEXITCODE -ne 0) { $script:failed += $Name }
+}
+Invoke-Step "reader words" "add_words.py" @("--tapped-only", "--no-sentences", "--push")
 # sentences you flagged in the app: checked and fixed by Opus
-& $py (Join-Path $Tools "make_sentences.py") --flagged --push 2>&1 | Out-File $log -Append -Encoding utf8
-& $py (Join-Path $Tools "make_sentences.py") --limit 120 --push 2>&1 | Out-File $log -Append -Encoding utf8
+Invoke-Step "flagged sentences" "make_sentences.py" @("--flagged", "--push")
+Invoke-Step "sentences" "make_sentences.py" @("--limit", "120", "--push")
 # reader: glossary + sentence translations 30 pages past your position in the books you are reading
-& $py (Join-Path $Tools "import_book.py") --ahead 30 --push 2>&1 | Out-File $log -Append -Encoding utf8
+Invoke-Step "reader translations" "import_book.py" @("--ahead", "30", "--push")
 # alternatives (other words that are also right in the gap) for sentences made before they existed
-& $py (Join-Path $Tools "make_sentences.py") --alts --limit 400 --push 2>&1 | Out-File $log -Append -Encoding utf8
+Invoke-Step "alternatives" "make_sentences.py" @("--alts", "--limit", "400", "--push")
+
+# on track? health.json for the app, a notification here
+$node = (Get-Command node -ErrorAction SilentlyContinue).Source
+if (-not $node) { "$(Get-Date -Format s) node not found: no on-track check" | Out-File $log -Append -Encoding utf8 }
+else {
+    $nodeArgs = @((Join-Path $Tools "check_track.mjs"), "--push")
+    if ($failed) { $nodeArgs += @("--failed", ($failed -join ", ")) }
+    & git -C $Data pull -q --rebase --autostash 2>&1 | Out-File $log -Append -Encoding utf8   # practice done during the run
+    & $node @nodeArgs 2>&1 | Out-File $log -Append -Encoding utf8
+    if ($LASTEXITCODE -ne 0) { "on-track check failed (exit $LASTEXITCODE)" | Out-File $log -Append -Encoding utf8 }
+    & (Join-Path $Tools "notify_track.ps1") 2>&1 | Out-File $log -Append -Encoding utf8
+}
 "--- $(Get-Date -Format s) end" | Out-File $log -Append -Encoding utf8

@@ -18,6 +18,7 @@ const LS = {
 };
 const nowS = () => Math.floor(Date.now() / 1000);
 
+let health = null;         // health.json: the daily run's check whether the learning is on track (tools/check_track.mjs)
 let words = [];            // words.json entries (with Lingvist history)
 let sentences = {};        // id -> { lemma, pos, gender, gloss, meanings, sentences: [{fr, de, hint}] }
 let progress = { version: 2, log: {}, days: {}, reading: emptyReading() };   // log: id -> [[unix s, ok], ...] answers given in this app
@@ -39,6 +40,7 @@ async function loadData() {
     const get = async (f) => { const r = await fetch(`../french-data/${f}`, { cache: "no-store" }); return r.ok ? r.json() : null; };
     words = withExtra((await get("words.json"))?.words, (await get("extra_words.json"))?.words);
     sentences = (await get("sentences.json")) ?? {};
+    health = await get("health.json");
     progress = mergeProgress(null, LS.get("ft.progress"));
     syncStatus("ok");
     start();
@@ -56,6 +58,7 @@ async function loadData() {
     sentences = s ?? {};
     LS.set("ft.cache", { words, sentences });
     progress = mergeProgress(p, LS.get("ft.progress"));
+    loadHealth(store);
     syncStatus("ok");
   } catch (e) {
     const cache = LS.get("ft.cache");
@@ -66,6 +69,22 @@ async function loadData() {
     progress = mergeProgress(null, LS.get("ft.progress"));
   }
   start();
+}
+
+/** The on-track check comes after the cards: a missing or unreadable file must not hold up practice. */
+async function loadHealth(store) {
+  try { health = await store("health.json").loadRaw(); } catch { return; }
+  renderHealth();
+}
+
+const HEALTH_OLD = 4;   // days without a check before the app says so (the laptop runs it daily)
+/** Home screen message when something is not going as planned; nothing when all is well. */
+function renderHealth() {
+  const items = (health?.items ?? []).map((i) => i.text);
+  const age = health ? Math.floor((nowS() - health.t) / 86400) : 0;
+  if (age >= HEALTH_OLD) items.unshift(`The daily run on the laptop has not checked in for ${age} days: no new sentences, flags or checks since then.`);
+  $("health").hidden = !items.length;
+  $("health-list").innerHTML = items.map((t) => `<li>${esc(t)}</li>`).join("");
 }
 
 /** Lingvist cards + the queue of new words (no history; introduced by newWordCapacity, in queue order). */
@@ -202,6 +221,7 @@ function home() {
   for (let i = ok(0) ? 0 : 1; ok(i); i++) streak++;
   const reached = days.filter((k) => dayScore(k, counts, reads).reached).length;
   $("streak").textContent = `Goal reached on ${reached} of the last 14 days` + (streak ? ` · streak ${streak} day${streak > 1 ? "s" : ""}` : "");
+  renderHealth();
   const cap = newWordCapacity();
   $("new-text").textContent = !cap.queued && !cap.used ? "No new words queued. Run tools/add_words.py."
     : `New words today: ${cap.used} of ${cap.budget} (one per ${NEW_EVERY} cards) · ${cap.queued.toLocaleString()} queued`;
@@ -262,6 +282,7 @@ async function syncNow() {
     progress = mergeProgress(p, progress);
     LS.set("ft.progress", progress);
     await progressStore.save(progress, "Progress");
+    loadHealth(store);
     error("");
     syncStatus("ok");
   } catch (e) {
