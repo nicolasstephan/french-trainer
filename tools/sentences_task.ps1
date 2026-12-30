@@ -1,7 +1,7 @@
 # Turns words you added in the reader into cards, has Opus check sentences you flagged (flag button), generates missing cloze sentences (at most 120 words a run,
 # one batch at a time), keeps the reader's glossary and sentence translations 30 pages ahead, adds alternatives,
 # and pushes it all to french-data (the phone gets them on its next load or sync). Last step: checks whether the
-# learning is on track (check_track.mjs); if not, the app's home screen and a Windows notification say so.
+# learning is on track (check_track.mjs); if not, the app's home screen says so and a chat opens in the Hub (notify_track.py).
 #
 #   powershell -File tools\sentences_task.ps1 -Register     # once: Windows task, daily at 13:00, at logon and on wake
 #   powershell -File tools\sentences_task.ps1               # run (what the task runs; skipped if a run began < 2 h ago)
@@ -75,7 +75,7 @@ Invoke-Step "reader translations" "import_book.py" @("--ahead", "30", "--push")
 # alternatives (other words that are also right in the gap) for sentences made before they existed
 Invoke-Step "alternatives" "make_sentences.py" @("--alts", "--limit", "400", "--push")
 
-# on track? health.json for the app, a notification here
+# on track? health.json for the app, a chat in the Hub
 $node = (Get-Command node -ErrorAction SilentlyContinue).Source
 if (-not $node) { "$(Get-Date -Format s) node not found: no on-track check" | Out-File $log -Append -Encoding utf8 }
 else {
@@ -84,6 +84,6 @@ else {
     & git -C $Data pull -q --rebase --autostash 2>&1 | Out-File $log -Append -Encoding utf8   # practice done during the run
     & $node @nodeArgs 2>&1 | Out-File $log -Append -Encoding utf8
     if ($LASTEXITCODE -ne 0) { "on-track check failed (exit $LASTEXITCODE)" | Out-File $log -Append -Encoding utf8 }
-    & (Join-Path $Tools "notify_track.ps1") 2>&1 | Out-File $log -Append -Encoding utf8
+    & $py (Join-Path $Tools "notify_track.py") 2>&1 | Out-File $log -Append -Encoding utf8
 }
 "--- $(Get-Date -Format s) end" | Out-File $log -Append -Encoding utf8

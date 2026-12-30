@@ -2,7 +2,7 @@
 // Replays the answer log with the app's own rules (js/srs.js) and compares the last two weeks with the plan of
 // 2026-12-30 (80 % recall, best remembered first, one new word per 15 cards; simulated on the real cards).
 // Writes ../french-data/health.json { version, t, items: [{ k, text }], numbers }; the app shows the items on the home
-// screen, the task shows them as a Windows notification.
+// screen, the task opens a chat in the Hub about them (notify_track.py).
 //   --dry            print only
 //   --push           commit and push health.json (only when the items changed or it is older than 20 h)
 //   --failed "a, b"  steps of the daily run that failed

@@ -197,7 +197,7 @@ function cards(n) {
       "Writes sentences for new words (Sonnet). A word from a book gets the book's own sentence as its first one (shortened to a full sentence of at most 20 words). A word only enters practice once it has sentences.",
       "Finds alternatives: other words that are also right in a gap.",
       "Keeps the book's translations and glossary 30 pages ahead.",
-      "Checks whether you are on track: words piling up, promised words coming late, recall below the prediction, new words blocked, words that don't stick, too few cards. If something is off, the home screen and a Windows notification say so.",
+      "Checks whether you are on track: words piling up, promised words coming late, recall below the prediction, new words blocked, words that don't stick, too few cards. If something is off, the home screen says so and a chat opens in the Hub.",
     ] },
     { k: "queue", t: "New-word queue", r: `${n.queued.toLocaleString()} waiting · book, tapped and common words, alternating with words from Lingvist`, li: [
       `<b>One new word per ${r.NEW_EVERY} cards</b>, always: card 1, ${r.NEW_EVERY + 1}, ${2 * r.NEW_EVERY + 1} and so on, at most ${ctx.maxNew()} a day (Settings). Waiting reviews don't block them.`,
