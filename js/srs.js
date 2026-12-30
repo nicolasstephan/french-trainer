@@ -1,29 +1,32 @@
 // Scheduler: Lingvist-style learning ladder + FSRS-5 for long-term memory.
 //
-// Learning ladder (the "5 times right" part, like Lingvist's short steps):
-//   a card has a level 0..5. Right on the first try -> level + 1; a miss keeps the level (the counter is never
-//   reset; a long-term card that slips goes to 4, one right brings it back) and the card comes back soon
-//   (after LADDER[0] cards). Shortcuts to level 5, as in Lingvist: right the very first time
+// Learning ladder (short: two right answers, then the word waits for another day; more repeats in one session stop
+//   paying off once a word is relearned on later days, Rawson & Dunlosky):
+//   a card has a level 0..GRADUATE (2). Right on the first try -> level + 1; a miss keeps the level (never reset;
+//   a long-term card that slips goes to 1, one right brings it back) and the card comes back soon
+//   (after LADDER[0] cards). Shortcuts to long term, as in Lingvist: right the very first time
 //   the word is seen (already known), or right after a gap of a day or more (it held overnight).
-//   Below 5 the card comes back after LADDER[level] other cards (2, 4, 8, 16, 32: iterations, not minutes,
-//   like Memrise / Quizlet; Lingvist uses time, ×5 per step). Retyping after a miss never counts.
+//   Below that the card comes back after LADDER[level] other cards (iterations, not minutes). Retyping after a miss never counts.
 //   The iteration counter is the number of answers given so far (all cards, in time order).
-// Long term (level 5): FSRS-6 (open-spaced-repetition) tracks stability S (days until recall drops to 90 %)
+// Long term (level GRADUATE): FSRS-6 (open-spaced-repetition) tracks stability S (days until recall drops to 90 %)
 //   and difficulty D on every answer; the next review is when predicted recall falls to RETENTION.
 //   The weights W are fitted to your own answers (tools/fit_fsrs.py, Lingvist + this app); the FSRS defaults
 //   (averages of Anki users) overestimated your recall by 5-15 points, so intervals were ~1.5x too long.
-//   With the fitted weights the prediction matches your real results, so 90 % means 90 %.
+//   With the fitted weights the prediction matches your real results, so the target means what it says.
+//   RETENTION is 80 % (Lingvist's own target; was 90 % until 2026-12-30): intervals ~2.8x longer, so the daily
+//   cards cover far more words for a few more misses.
 //   Days count from 4:00 local time (as in the fit and in Anki); answers on the same day are short-term reviews.
 //   A review is due from the start of its day (4:00), not at the hour of the last answer: "tomorrow" is due all day.
-// Which due card first: see reviewOrder. Promised words come back on their day; the old backlog fills the rest.
+// Which due card first: see reviewOrder. The best remembered first, so words that just came due come back on
+//   time; long overdue ones fill the rest of the day. The pile is no debt: what doesn't fit today waits.
 //
 // State is never stored: it is rebuilt by replaying a card's answer log [[unix s, ok], ...]
 // (Lingvist history from words.json, see keepsHistory, + answers in this app). Changing the rules here re-schedules everything.
 
 export const DAY = 86400;
-export const LADDER = [2, 4, 8, 16, 32];   // cards in between until the next sighting at level 0..4
-export const GRADUATE = 5;
-export const RETENTION = 0.9;
+export const LADDER = [2, 8];   // cards in between until the next sighting at level 0, 1
+export const GRADUATE = 2;
+export const RETENTION = 0.8;
 const MAX_DAYS = 365;
 
 // FSRS-6 weights (21); refit with: python tools/fit_fsrs.py --write
@@ -87,16 +90,13 @@ export function answer(c, ok, now, iter) {
   return c;
 }
 
-export const FRESH_DAYS = 14;   // due (or left half-learned) at most this long ago = still in rotation; older = backlog
+/** Predicted recall of a card right now (0..1). */
+export const recallNow = (c, now) => recall(Math.max(0, now - c.last) / DAY, c.s);
 
-/** Sort order for due reviews and waiting half-learned cards (their due is the last answer).
- *  1. In rotation (due within FRESH_DAYS): least stable first, so yesterday's words come back before anything else;
- *     if a day is too short for all of them, the well-known ones wait, which costs the least.
- *  2. Backlog: most recently seen first. (Oldest due first would hide every word behind the backlog for weeks.) */
-export function reviewOrder(now) {
-  const old = (c) => (now - c.due > FRESH_DAYS * DAY ? 1 : 0);
-  return (a, b) => old(a) - old(b) || (old(a) ? b.last - a.last : a.s - b.s || a.due - b.due);
-}
+/** Sort order for due reviews and waiting half-learned cards: highest predicted recall first. A word that just came
+ *  due is still likely known, so it comes on time and is cheap to keep; long overdue words, mostly forgotten
+ *  already, lose little by waiting. */
+export const reviewOrder = (now) => (a, b) => recallNow(b, now) - recallNow(a, now) || a.due - b.due;
 
 /** Words answered only in Lingvist start over as new words (Nicolas, 2026-12-30): their Lingvist history counts only
  *  if the word was also answered in this app before FRESH_START. The date is fixed, so the old history does not come

@@ -2,7 +2,7 @@
 // Boxes = where a word is; arrows = what moves it on. Below: one card per box, plus the card order and grading.
 // Keep it true to the code: the numbers come from srs.js and app.js (passed in initSystem); when a rule changes there,
 // check the wording here too. Live counts (top right of each box) come from the current card states.
-import { LADDER, GRADUATE, RETENTION, FRESH_DAYS, stageOf } from "./srs.js";
+import { LADDER, GRADUATE, RETENTION, stageOf, reviewOrder, recallNow } from "./srs.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -13,14 +13,16 @@ let ctx = null;   // accessors and rule constants from app.js
 
 export function initSystem(c) {
   ctx = c;
-  $("sy-dia").addEventListener("click", (e) => {
-    const n = e.target.closest("[data-k]");
-    if (n) flash(n.dataset.k);
-  });
-  $("sy-dia").addEventListener("keydown", (e) => {
-    const n = e.target.closest("[data-k]");
-    if (n && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); flash(n.dataset.k); }
-  });
+  for (const el of [$("sy-dia"), $("sy-day")]) {
+    el.addEventListener("click", (e) => {
+      const n = e.target.closest("[data-k]");
+      if (n) flash(n.dataset.k);
+    });
+    el.addEventListener("keydown", (e) => {
+      const n = e.target.closest("[data-k]");
+      if (n && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); flash(n.dataset.k); }
+    });
+  }
 }
 
 function flash(k) {
@@ -62,9 +64,9 @@ const icon = (k, sz) => `<svg x="12" y="12" width="${sz}" height="${sz}" viewBox
 /** Boxes in viewBox units (W 380, scales with the card); x/y/w/h, kicker, title, count, extra body. */
 function nodes(n) {
   const L = LADDER.map((g, i) => {
-    const x = 14 + i * 37;
-    return `<rect x="${x}" y="50" width="30" height="20" rx="3" class="sy-step"/><text x="${x + 15}" y="64" class="sy-stepn" text-anchor="middle">${i}</text>`
-      + `<text x="${x + 15}" y="84" class="sy-small" text-anchor="middle">+${g}</text>`;
+    const w = 172 / LADDER.length - 6, x = 14 + i * (w + 6);
+    return `<rect x="${x}" y="50" width="${w}" height="20" rx="3" class="sy-step"/><text x="${x + w / 2}" y="64" class="sy-stepn" text-anchor="middle">${i}</text>`
+      + `<text x="${x + w / 2}" y="84" class="sy-small" text-anchor="middle">+${g} cards</text>`;
   }).join("");
   const bands = [["young", "< 7 d"], ["familiar", "7–30 d"], ["known", "30 d +"]].map(([st, t], i) => {
     const x = 14 + i * 59;
@@ -84,7 +86,7 @@ function nodes(n) {
 const EDGES = [
   { a: "src", b: "run", pts: [[190, 42], [236, 42]], lbl: "words" },
   { a: "run", b: "queue", pts: [[303, 74], [303, 156], [210, 156]], lbl: "with sentences" },
-  { a: "queue", b: "ladder", pts: [[110, 192], [110, 250]], lbl: "new word, when allowed" },
+  { a: "queue", b: "ladder", pts: [[110, 192], [110, 250]], lbl: "one per 15 cards" },
   { a: "queue", b: "long", pts: [[210, 180], [355, 180], [355, 492], [210, 492]], lbl: "right at first sight" },
   { a: "ladder", b: "long", pts: [[110, 346], [110, 420]], lbl: `level ${GRADUATE}, or right after a night` },
   { a: "long", b: "ladder", pts: [[210, 440], [300, 440], [300, 298], [210, 298]], lbl: `miss → level ${GRADUATE - 1}`, miss: 1 },
@@ -119,6 +121,66 @@ function diagram(n) {
     + `<path d="M0,1 L9,5 L0,9 z" class="sy-ah"/></marker></defs>${g}</svg>`;
 }
 
+// ---------- diagram: a practice day ----------
+
+/** Today's cards as a strip (new-word slots marked), the questions asked before every card, and the due words sorted
+ *  by predicted recall: the left part fits into today, the rest waits. Live numbers. */
+function dayDiagram() {
+  const r = ctx.rules, now = nowS(), W = 380, g = ctx.goal(), done = ctx.answersToday();
+  const playable = new Set(ctx.playable());
+  const due = [...ctx.cards()].filter(([id, c]) => playable.has(id) && c.reps
+    && (c.level < GRADUATE ? now - c.last >= r.SESSION : c.due <= now)).map(([, c]) => c).sort(reviewOrder(now));
+  const news = Math.min(ctx.maxNew(), Math.ceil(g / r.NEW_EVERY));
+  let s = `<text x="10" y="14" class="sy-kick">TODAY · ${g} CARDS</text><text x="370" y="14" class="sy-count" text-anchor="end">${done} done</text>`;
+  // strip: one cell per card, or one cell per few cards for a big goal
+  const per = Math.ceil(g / 90), cells = Math.ceil(g / per), cw = 360 / cells;
+  for (let i = 0; i < cells; i++) {
+    const first = i * per, slot = Math.ceil(first / r.NEW_EVERY) * r.NEW_EVERY;
+    const isNew = slot < first + per && slot / r.NEW_EVERY < news;
+    s += `<rect x="${(10 + i * cw).toFixed(2)}" y="22" width="${(cw - 1).toFixed(2)}" height="16" class="sy-cell${isNew ? " new" : first < done ? " done" : ""}"/>`;
+  }
+  s += `<rect x="10" y="46" width="8" height="8" class="sy-cell new"/><text x="22" y="53.5" class="sy-small">new word, one per ${r.NEW_EVERY} cards</text>`
+    + `<rect x="190" y="46" width="8" height="8" class="sy-cell done"/><text x="202" y="53.5" class="sy-small">done</text>`;
+  // questions, first yes wins
+  const Q = [
+    ["next", "Word fixed after your ⚑?", "show it with Opus's note"],
+    ["ladder", "A learning word's turn?", `after ${LADDER[0]} cards, then ${LADDER[1]}`],
+    ["queue", `Time for a new word?`, `card 1, ${r.NEW_EVERY + 1}, ${2 * r.NEW_EVERY + 1} …`],
+    ["long", "Else: a word that is due", "best remembered first"],
+  ];
+  s += `<text x="10" y="80" class="sy-kick">BEFORE EVERY CARD: THE FIRST YES WINS</text>`;
+  Q.forEach(([k, t, sub], i) => {
+    const y = 88 + i * 52;
+    s += `<g class="sy-node" data-k="${k}" transform="translate(10,${y})" tabindex="0" role="button" aria-label="${esc(t)}: details below">`
+      + `<rect width="360" height="36" rx="6" class="sy-box"/><text x="12" y="23" class="sy-stepn">${i + 1}</text>`
+      + `<text x="30" y="23" class="sy-title sy-q">${esc(t)}</text><text x="350" y="22" class="sy-small" text-anchor="end">${esc(sub)}</text></g>`;
+    if (i < Q.length - 1) s += `<path d="M30,${y + 36} L30,${y + 52}" class="sy-edge" marker-end="url(#syArr2)"/><text x="38" y="${y + 47}" class="sy-elbl">no</text>`;
+  });
+  // due words by predicted recall
+  const top = 316, h = 44, n = due.length, room = Math.max(0, g - done - Math.max(0, news - Math.ceil(done / r.NEW_EVERY)));
+  s += `<path d="M30,280 L30,${top - 14}" class="sy-edge" marker-end="url(#syArr2)"/>`
+    + `<text x="42" y="${top - 18}" class="sy-kick">DUE WORDS BY PREDICTED RECALL</text><text x="370" y="${top - 18}" class="sy-count" text-anchor="end">${n.toLocaleString()}</text>`;
+  if (n) {
+    const bars = Math.min(n, 72), bw = 360 / bars;
+    for (let i = 0; i < bars; i++) {
+      const j = Math.floor((i * n) / bars), p = recallNow(due[j], now), bh = Math.max(1, p * h);
+      s += `<rect x="${(10 + i * bw).toFixed(2)}" y="${(top + h - bh).toFixed(1)}" width="${(bw - 1).toFixed(2)}" height="${bh.toFixed(1)}" class="sy-bar${j < room ? " in" : ""}"/>`;
+    }
+    const share = Math.min(1, room / n), x = 10 + 360 * share;
+    s += `<text x="10" y="${top + h + 13}" class="sy-small sy-strong">${share >= 1 ? "all fit today" : `today: up to ${Math.min(room, n)}`}</text>`
+      + (share < 1 ? `<path d="M${x.toFixed(1)},${top - 4} V${top + h + 3}" class="sy-edge miss"/><text x="370" y="${top + h + 13}" class="sy-small" text-anchor="end">the rest waits for a later day</text>` : "");
+  } else s += `<text x="10" y="${top + 24}" class="sy-small">Nothing due.</text>`;
+  // the answer
+  const y = 400;
+  s += `<path d="M95,${y - 22} V${y}" class="sy-edge" marker-end="url(#syArr2)"/><path d="M285,${y - 22} V${y}" class="sy-edge miss" marker-end="url(#syArr2)"/>`;
+  [[10, "Right", [`back when your recall`, `falls to ${pct(RETENTION)} (1 to 365 days)`]], [200, "Miss", [`again after ${LADDER[0]} cards; ${GRADUATE} right`, `(known: 1) → another day`]]].forEach(([x, t, ls]) => {
+    s += `<g transform="translate(${x},${y})"><rect width="170" height="54" rx="6" class="sy-box"/><text x="10" y="18" class="sy-title">${t}</text>`
+      + ls.map((l, i) => `<text x="10" y="${32 + i * 12}" class="sy-small">${l}</text>`).join("") + "</g>";
+  });
+  return `<svg class="sy-svg" viewBox="0 0 ${W} 460" role="group" aria-label="How today's cards are chosen">`
+    + `<defs><marker id="syArr2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,1 L9,5 L0,9 z" class="sy-ah"/></marker></defs>${s}</svg>`;
+}
+
 // ---------- cards ----------
 
 function cards(n) {
@@ -137,31 +199,30 @@ function cards(n) {
       "Keeps the book's translations and glossary 30 pages ahead.",
     ] },
     { k: "queue", t: "New-word queue", r: `${n.queued.toLocaleString()} waiting · book, tapped and common words, alternating with words from Lingvist`, li: [
-      `Up to <b>${ctx.maxNew()}</b> new words a day (Settings), scaled by your right-first-try rate over the last ${r.RECENT} answers: ${pct(r.ACC_NONE)} or less → none, ${pct(r.ACC_FULL)} or more → all.`,
-      `Paused while ${r.STRUGGLE} or more words in flight on the ladder were just missed, ${r.FLIGHT - 2} or more are in flight, or more than ${r.REVIEWS_FIRST} reviews are due.`,
-      "Spread over the day's card goal instead of coming in a burst.",
+      `<b>One new word per ${r.NEW_EVERY} cards</b>, always: card 1, ${r.NEW_EVERY + 1}, ${2 * r.NEW_EVERY + 1} and so on, at most ${ctx.maxNew()} a day (Settings). Waiting reviews don't block them.`,
+      "More cards a day bring more new words, so the reviews they cause stay in proportion.",
       "Right the very first time you see it: you know it already, so it goes straight to long term.",
     ] },
     { k: "ladder", t: "Learning ladder", r: `${n.ladder.toLocaleString()} words · ${n.flight} in flight now`, li: [
-      `<b>Right on the first try</b>: one level up. The word comes back after ${gaps} other cards (levels 0 to ${GRADUATE - 1}).`,
+      `<b>Right on the first try</b>: one level up. The word comes back after ${gaps} other cards (levels 0 to ${GRADUATE - 1}). After ${GRADUATE} right answers it waits for another day: more repeats in one session add little.`,
       `<b>Miss</b>: the level stays and the word comes back after ${LADDER[0]} cards. You type it once correctly; that retype does not count.`,
       `<b>In flight</b>: words answered in the last ${r.SESSION / 60} minutes come back by card count, at most ${r.FLIGHT} at a time. Older half-learned words wait with the reviews.`,
       `Moves to long term after the right answer at level ${GRADUATE - 1}, or at once when you get it right after a gap of a day or more (it held overnight).`,
     ] },
     { k: "long", t: "Long term", r: `${(n.young + n.familiar + n.known).toLocaleString()} words · ${n.due.toLocaleString()} due now`, li: [
       "FSRS-6 tracks two numbers per word: <b>stability</b> (days until your recall drops to 90 %) and <b>difficulty</b>.",
-      `The next review comes when your predicted recall falls to <b>${pct(RETENTION)}</b>: at least 1 day, at most 365. It is due from 4:00 on its day.`,
+      `The next review comes when your predicted recall falls to <b>${pct(RETENTION)}</b>: at least 1 day, at most 365. It is due from 4:00 on its day. ${pct(RETENTION)} instead of 90 % makes the gaps about 2.8 times longer: a few more misses, but far more words kept alive.`,
       "<b>Right</b>: stability grows, so the next gap is longer. A second review on the same day changes little.",
       `<b>Miss</b>: back to ladder level ${GRADUATE - 1}; one right answer brings it back.`,
-      "The weights are fitted to your own answers (<code>tools/fit_fsrs.py</code>), so 90 % means 90 % for you.",
+      "The weights are fitted to your own answers (<code>tools/fit_fsrs.py</code>), so the target fits your memory, not the average.",
       `Stage by stability: <b>young</b> under 7 days (${n.young.toLocaleString()}), <b>familiar</b> 7–30 days (${n.familiar.toLocaleString()}), <b>known</b> 30 days or more (${n.known.toLocaleString()}). Days start at 4:00.`,
     ] },
     { k: "next", t: "Which card comes next", r: "checked in this order before every card", ol: [
       "A word Opus fixed after your ⚑ flag, with the new sentence and Opus's note (and the answer to your question, once the gap is filled).",
       "A ladder word whose turn has come.",
-      "A new word, if the queue allows one and today's pacing says it is time.",
-      `Words in rotation: reviews and half-learned words that came due in the last ${FRESH_DAYS} days, weakest first. So a word shown as <i>next tomorrow</i> comes back tomorrow.`,
-      `The backlog (due longer ago) fills the rest of the day, most recently seen first. While the ladder is full, reviews go before half-learned words.`,
+      `A new word, once per ${r.NEW_EVERY} cards.`,
+      "Due reviews and half-learned words, <b>best remembered first</b>. A word that just came due is still fresh, so it comes back on time.",
+      "Long overdue words fill the rest of the day. They are mostly forgotten already, so waiting costs little.",
       "The ladder word whose turn comes next, a little early.",
       "Nothing left: <i>Nothing due</i>. <i>Practice ahead</i> takes the words due soonest.",
     ], foot: "Never the same card twice in a row, unless it is the only one." },
@@ -181,5 +242,6 @@ function cards(n) {
 export function renderSystem() {
   const n = counts();
   $("sy-dia").innerHTML = diagram(n);
+  $("sy-day").innerHTML = dayDiagram();
   $("sy-body").innerHTML = cards(n);
 }

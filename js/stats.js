@@ -2,7 +2,7 @@
 // (Lingvist history in words.json + this app's answers in progress.json). Plain SVG; every color is a CSS variable,
 // so the charts follow theme and style switches without a redraw. Each chart has a hover/keyboard tooltip and a
 // table view. One range filter at the top scopes every chart except the forecast (which looks ahead).
-import { STAGES, GRADUATE, blank, answer, stageOf, FRESH_START, keepsHistory } from "./srs.js";
+import { STAGES, GRADUATE, blank, answer, stageOf, FRESH_START, keepsHistory, RETENTION } from "./srs.js";
 
 const $ = (id) => document.getElementById(id);
 const nowS = () => Math.floor(Date.now() / 1000);
@@ -70,7 +70,7 @@ function history() {
     }
     let c = cards.get(id);
     if (!c) cards.set(id, (c = blank()));
-    const review = c.reps > 0 && c.level >= GRADUATE;   // a long-term review (FSRS aims for 90 % here)
+    const review = c.reps > 0 && c.level >= GRADUATE;   // a long-term review (FSRS aims for RETENTION here)
     answer(c, !!ok, t, i);
     const s = stageOf(c), o = st.get(id);
     if (o !== s) { if (o) n[o]--; n[s]++; st.set(id, s); }
@@ -172,7 +172,7 @@ export function renderStats() {
   table($("tb-answers"), [per, ...(avg ? ["a day"] : []), "answers", "right first try"],
     bins.map((b) => [binTitle(b, r.bin), ...(avg ? [fmt(perDayOf(b))] : []), fmt(b.n), b.n ? `${Math.round((100 * b.ok) / b.n)} %` : "–"]));
 
-  // first-try rate: long-term reviews (what the scheduler's 90 % is about) and all answers
+  // first-try rate: long-term reviews (what the scheduler's target is about) and all answers
   // (bins with too few answers are left out: a handful of answers make a meaningless %)
   const MIN = r.bin === "day" ? 10 : 25;
   const pct = (ok, n) => (n >= MIN ? (100 * ok) / n : null);
@@ -186,7 +186,7 @@ export function renderStats() {
   chart($("ch-rate"), {
     kind: "line", bins, series: RATE,
     min: Math.max(0, Math.floor(lo / 10) * 10), max: 100, unit: " %",
-    ref: { y: 90, label: "target 90 % (on time)" }, endLabel: true,
+    ref: { y: 100 * RETENTION, label: `target ${100 * RETENTION} % (on time)` }, endLabel: true,
     aria: `Share right on the first try per ${per}: long-term reviews and all answers`,
     tip: (i) => { const b = bins[i]; return `<b>${esc(binTitle(b, r.bin))}</b>`
       + `<span><i class="ln" style="background:var(--data-1)"></i>reviews ${p(revRates[i])} <span class="dim">(${fmt(b.rok)}/${fmt(b.rn)})</span></span>`
@@ -242,7 +242,7 @@ function forecast(g) {
   // rough: every card of the daily goal spent on reviews; new words and ladder repeats make it slower
   let carry = dueToday, clear = null;
   for (let d = 0; d <= H; d++) { if (d) carry += due[d]; carry -= g; if (carry <= 0) { clear = d; break; } }
-  $("st-due").innerHTML = tile("Due today", fmt(dueToday), "long-term reviews, incl. overdue")
+  $("st-due").innerHTML = tile("Waiting", fmt(dueToday), "reviews due; best remembered come first")
     + tile(`At ${g} a day`, clear == null ? "> 1 year" : clear === 0 ? "today" : `${clear} day${clear > 1 ? "s" : ""}`,
       "until nothing is overdue (rough)");
   const bins = Array.from({ length: N }, (_, i) => { const k = addDays(today, i + 1); return { key: k, label: label(k, "day") }; });

@@ -204,10 +204,7 @@ function home() {
   $("streak").textContent = `Goal reached on ${reached} of the last 14 days` + (streak ? ` · streak ${streak} day${streak > 1 ? "s" : ""}` : "");
   const cap = newWordCapacity();
   $("new-text").textContent = !cap.queued && !cap.used ? "No new words queued. Run tools/add_words.py."
-    : `New words today: ${cap.used} · allowance ${cap.budget} of ${maxNew()}`
-      + (cap.acc != null ? ` (${Math.round(100 * cap.acc)} % right first try, last ${RECENT})` : "")
-      + (cap.reason && cap.reason !== "today's new words done" ? ` · now: ${cap.reason}` : "")
-      + ` · ${cap.queued} queued`;
+    : `New words today: ${cap.used} of ${cap.budget} (one per ${NEW_EVERY} cards) · ${cap.queued.toLocaleString()} queued`;
   $("practice").textContent = n >= g ? "Practice more" : n ? `Continue · ${n} / ${g}` : past ? `Practice for ${dayLabel(day)}` : "Practice";
   $("read").textContent = !rg || rn >= rg ? "Read" : rn ? `Read · ${pagesOf(rn)} / ${readPages()}` : "Read";
   renderCounts();
@@ -278,14 +275,11 @@ async function syncNow() {
 
 // ---------- picking the next card ----------
 
-// ---------- new words: only when the words in training are going well ----------
+// ---------- new words: a fixed share of the cards ----------
 
-const DEFAULT_MAX_NEW = 15;   // new words a day at full capacity
+const DEFAULT_MAX_NEW = 15;   // ceiling for new words a day (Settings)
 const maxNew = () => progress.maxNew ?? DEFAULT_MAX_NEW;
-const RECENT = 50;            // answers that decide today's capacity
-// new-word gate (also shown on the How it works page): first-try rate ACC_NONE → no new words, ACC_FULL → full allowance;
-// paused while STRUGGLE+ training words were just missed or more than REVIEWS_FIRST reviews are due
-const ACC_NONE = 0.75, ACC_FULL = 0.9, STRUGGLE = 3, REVIEWS_FIRST = 15;
+const NEW_EVERY = 15;         // one new word per this many cards, whatever is due (also shown on the How it works page)
 const unseen = (id) => cards.get(id).reps === 0;
 
 /** New words introduced today (first answer today, no Lingvist history that counts). */
@@ -297,30 +291,17 @@ function newToday() {
   return n;
 }
 
-/** How many new words today, and whether one may come now.
- *  Budget: maxNew × f, f from first-try accuracy over the last RECENT answers (75 % → 0, 90 % → full).
- *  Not now while: 3+ words in training were just missed, the ladder is nearly full, or > 15 reviews are due.
- *  Pace: new words are spread over the day's goal instead of coming in a burst. */
+/** Answers given today (by the clock, also while catching up on a past day). */
+const answersToday = () => Object.values(progress.log).reduce((n, log) => n + log.filter(([t]) => dayKey(t) === today()).length, 0);
+
+/** How many new words today, and whether one may come now: one per NEW_EVERY cards (cards 1, 16, 31 ...), at most
+ *  maxNew a day. Reviews due or a bad day don't block them: a fixed share keeps the load steady by itself, while a
+ *  gate on the backlog kept every new word out for weeks. okAnyPace: may one come early when nothing else is due? */
 function newWordCapacity() {
-  const now = nowS();
-  const recent = Object.values(progress.log).flat().sort((a, b) => b[0] - a[0]).slice(0, RECENT);
-  const acc = recent.length >= 15 ? recent.filter((e) => e[1]).length / recent.length : null;
-  const f = acc == null ? 2 / 3 : Math.min(1, Math.max(0, (acc - ACC_NONE) / (ACC_FULL - ACC_NONE)));
-  const budget = Math.round(maxNew() * f), used = newToday();
-  const ids = playable();
-  const c = (id) => cards.get(id);
-  const training = ids.filter((id) => c(id).level < GRADUATE && c(id).reps > 0 && now - c(id).last < SESSION);
-  const struggling = training.filter((id) => c(id).miss).length;
-  const due = ids.filter((id) => c(id).level >= GRADUATE && c(id).due <= now).length;
-  const queued = ids.filter(unseen).length;
-  let reason = "";
-  if (!queued) reason = "queue empty (run tools/add_words.py)";
-  else if (used >= budget) reason = budget ? "today's new words done" : `first-try rate ${Math.round(100 * acc)} %: consolidate first`;
-  else if (struggling >= STRUGGLE) reason = `${struggling} words need work first`;
-  else if (training.length >= FLIGHT - 2) reason = "enough words in training";
-  else if (due > REVIEWS_FIRST) reason = `${due} reviews first`;
-  const pace = used < Math.ceil(budget * Math.min(1, (doneToday() + 1) / goal()));
-  return { budget, used, acc, queued, reason, ok: !reason && pace, okAnyPace: !reason };
+  const used = newToday(), done = answersToday(), queued = playable().filter(unseen).length;
+  const budget = Math.min(maxNew(), Math.ceil(Math.max(goal(), done) / NEW_EVERY));
+  const okAnyPace = queued > 0 && used < maxNew();
+  return { budget, used, queued, ok: okAnyPace && used < Math.ceil((done + 1) / NEW_EVERY), okAnyPace };
 }
 
 const playable = () => words.filter((w) => sentences[w.id]?.sentences?.length).map((w) => w.id);
@@ -342,8 +323,9 @@ function newQueue(ids) {
   return ids.filter(unseen).sort((a, b) => place.get(a) - place.get(b));
 }
 
-/** 1. in-flight ladder cards whose turn has come, 2. due reviews / waiting half-learned cards (reviewOrder: words in
- *  rotation, then the backlog; reviews first while the ladder is full), 3. with nothing due: the in-flight card whose turn comes next. */
+/** 1. in-flight ladder cards whose turn has come, 2. a new word, one per NEW_EVERY cards, 3. due reviews and waiting
+ *  half-learned cards, best remembered first (reviewOrder; reviews first while the ladder is full), 4. with nothing
+ *  due: the in-flight card whose turn comes next. */
 function pick(ahead = false) {
   const now = nowS();
   const c = (id) => cards.get(id);
@@ -634,16 +616,9 @@ function feedback(text, cls) { const f = $("feedback"); f.textContent = text; f.
 // ---------- overview ----------
 
 function renderCounts() {
-  const now = nowS();
-  let learning = 0, due = 0;
-  for (const id of playable()) {
-    const c = cards.get(id);
-    if (!c.reps) continue;   // queued new word
-    if (c.level < GRADUATE && c.ok) learning++;
-    else if (c.due <= now) due++;
-  }
+  // today's cards, not the pile of due reviews: what doesn't fit today waits (Stats shows how much)
   const n = doneToday(), g = goal();
-  $("counts").textContent = words.length ? `${learning} learning · ${due} due · ${n}/${g} ${creditDay ? dayLabel(creditDay) : "today"}` : "";
+  $("counts").textContent = words.length ? `${n < g ? `${g - n} cards to go` : "goal reached"} · ${n}/${g} ${creditDay ? dayLabel(creditDay) : "today"}` : "";
   $("session-fill").style.width = `${Math.min(100, (100 * n) / g)}%`;
   $("session-fill").parentElement.classList.toggle("reached", n >= g);
 }
@@ -903,7 +878,8 @@ initSystem({
   cards: () => cards,
   playable,
   maxNew,
-  rules: { RECENT, SESSION, FLIGHT, ACC_NONE, ACC_FULL, STRUGGLE, REVIEWS_FIRST },
+  rules: { SESSION, FLIGHT, NEW_EVERY },
+  goal, answersToday,
 });
 
 if (LOCAL) window.__ft = { get target() { return target; }, get iter() { return iter; }, get card() { return cards.get(current); }, get sent() { return curSent; } };

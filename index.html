@@ -80,7 +80,7 @@
         <h2 class="hud-label" id="h-rate">Right first try</h2>
         <div class="st-legend" id="lg-rate"></div>
         <div class="chart" id="ch-rate"></div>
-        <p class="dim small">The scheduler aims for 90 % on long-term reviews done on time. Overdue reviews (the backlog) and reviews on Lingvist's schedule (before Nov 2026) run lower. All answers include new words and the learning ladder.</p>
+        <p class="dim small">The scheduler aims for 80 % on long-term reviews done on time (90 % until 30 Dec 2026). Overdue reviews (the backlog) and reviews on Lingvist's schedule (before Nov 2026) run lower. All answers include new words and the learning ladder.</p>
         <details class="st-table"><summary>Table</summary><div id="tb-rate"></div></details>
       </div>
       <div class="card">
@@ -103,6 +103,11 @@
         <h2 class="hud-label">How it works</h2>
         <p class="dim small">How a word moves from the queue to long-term memory. Tap a box for details; the numbers are your words right now.</p>
         <div id="sy-dia"></div>
+      </div>
+      <div class="card">
+        <h2 class="hud-label">A practice day</h2>
+        <p class="dim small">How today's cards are chosen, one after the other. What doesn't fit today waits; it is not a debt.</p>
+        <div id="sy-day"></div>
       </div>
       <div class="sy-body" id="sy-body"></div>
       <div class="actions"><button type="button" class="ghost" id="sy-home">Menu</button><span class="spacer"></span></div>
@@ -242,7 +247,7 @@
       <label>Token<input name="token" type="password" placeholder="github_pat_…" autocomplete="off"></label>
       <h3 class="lbl">Practice</h3>
       <label>Daily goal (cards)<input name="goal" type="number" min="5" max="1000" step="5" inputmode="numeric"></label>
-      <label>New words per day, at most (fewer when you are struggling)<input name="newmax" type="number" min="0" max="100" step="1" inputmode="numeric"></label>
+      <label>New words per day, at most (one comes per 15 cards)<input name="newmax" type="number" min="0" max="100" step="1" inputmode="numeric"></label>
       <label>Daily reading goal (pages of 220 words, 0 = off)<input name="readgoal" type="number" min="0" max="100" step="0.5" inputmode="decimal"></label>
       <h3 class="lbl">Look</h3>
       <label>Appearance<select id="theme-mode">
