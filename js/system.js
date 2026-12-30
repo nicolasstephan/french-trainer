@@ -74,7 +74,7 @@ function nodes(n) {
   return [
     { k: "src", x: 10, y: 10, w: 180, h: 64, ic: "src", kick: "Words", t: "Sources", sub: "Lingvist · books · word list", n: n.words },
     { k: "run", x: 236, y: 10, w: 134, h: 64, ic: "run", kick: "Daily 13:00", t: "Daily run", sub: "sentences · ⚑ checks" },
-    { k: "queue", x: 10, y: 120, w: 200, h: 72, ic: "queue", kick: "Stage new", t: "New-word queue", sub: "book words, then Lingvist, then common", n: n.queued, dot: "new" },
+    { k: "queue", x: 10, y: 120, w: 200, h: 72, ic: "queue", kick: "Stage new", t: "New-word queue", sub: "book and Lingvist words mixed", n: n.queued, dot: "new" },
     { k: "ladder", x: 10, y: 250, w: 200, h: 96, ic: "ladder", kick: `Levels 0–${GRADUATE - 1}`, t: "Learning ladder", n: n.ladder, dot: "learning", body: L },
     { k: "long", x: 10, y: 420, w: 200, h: 96, ic: "long", kick: `Level ${GRADUATE} · FSRS-6`, t: "Long term", n: n.young + n.familiar + n.known, body: bands },
   ];
@@ -136,7 +136,7 @@ function cards(n) {
       "Finds alternatives: other words that are also right in a gap.",
       "Keeps the book's translations and glossary 30 pages ahead.",
     ] },
-    { k: "queue", t: "New-word queue", r: `${n.queued.toLocaleString()} waiting · book and tapped words first, then words from Lingvist, then by frequency`, li: [
+    { k: "queue", t: "New-word queue", r: `${n.queued.toLocaleString()} waiting · book, tapped and common words, alternating with words from Lingvist`, li: [
       `Up to <b>${ctx.maxNew()}</b> new words a day (Settings), scaled by your right-first-try rate over the last ${r.RECENT} answers: ${pct(r.ACC_NONE)} or less → none, ${pct(r.ACC_FULL)} or more → all.`,
       `Paused while ${r.STRUGGLE} or more words in flight on the ladder were just missed, ${r.FLIGHT - 2} or more are in flight, or more than ${r.REVIEWS_FIRST} reviews are due.`,
       "Spread over the day's card goal instead of coming in a burst.",

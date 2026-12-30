@@ -329,15 +329,17 @@ const playable = () => words.filter((w) => sentences[w.id]?.sentences?.length).m
 // At most FLIGHT cards are on the ladder at once; past that the gaps are filled with reviews.
 const SESSION = 3600, FLIGHT = 8;
 
-/** Order of the new-word queue: book look-ahead and tapped words first (together, by rank), then the words known only
- *  from Lingvist (in the order Lingvist introduced them), then Lexique frequency words. */
-function byQueue(a, b) {
-  const key = (id) => {
-    const w = byId.get(id);
-    return w.extra ? [w.source === "freq" ? 2 : 0, w.rank ?? 1e9] : [1, w.history?.[0]?.[0] ?? 1e12];
-  };
-  const x = key(a), y = key(b);
-  return x[0] - y[0] || x[1] - y[1];
+/** The new-word queue: `ids` not seen yet, Lingvist-only words mixed 1:1 with the others (others = book and tapped
+ *  words by rank, then Lexique frequency words; Lingvist words in the order Lingvist introduced them).
+ *  Places are counted over all words that were new at FRESH_START, also those introduced since; otherwise the
+ *  alternation would start over at every card and a Lingvist word would never get its turn. */
+function newQueue(ids) {
+  const fresh = words.filter((w) => !keepsHistory(progress.log[w.id]));
+  const tier = (w) => (w.source === "freq" ? 1 : 0);
+  const others = fresh.filter((w) => w.extra).sort((a, b) => tier(a) - tier(b) || (a.rank ?? 1e9) - (b.rank ?? 1e9));
+  const ling = fresh.filter((w) => !w.extra).sort((a, b) => (a.history?.[0]?.[0] ?? 1e12) - (b.history?.[0]?.[0] ?? 1e12));
+  const place = new Map([...others.map((w, i) => [w.id, 2 * i]), ...ling.map((w, i) => [w.id, 2 * i + 1])]);
+  return ids.filter(unseen).sort((a, b) => place.get(a) - place.get(b));
 }
 
 /** 1. in-flight ladder cards whose turn has come, 2. due reviews / waiting half-learned cards (reviewOrder: words in
@@ -357,7 +359,7 @@ function pick(ahead = false) {
   const waiting = ids.filter((id) => learning(id) && !inFlight(id) && !unseen(id)).sort(byNeed);
   // new words from the queue, in queue order, only while there is capacity (newWordCapacity)
   const cap = newWordCapacity();
-  const fresh = cap.okAnyPace ? ids.filter(unseen).sort(byQueue) : [];
+  const fresh = cap.okAnyPace ? newQueue(ids) : [];
   const fill = flying >= FLIGHT ? [...reviews, ...waiting] : [...reviews, ...waiting].sort(byNeed);
   const soonest = ids.filter(inFlight).sort(byIter);
   const reviewed = ids.filter(reviewPending);
@@ -672,7 +674,7 @@ function ago(t) {
 }
 
 function wordRows() {
-  const pos = new Map(words.map((w) => w.id).filter(unseen).sort(byQueue).map((id, i) => [id, i + 1]));
+  const pos = new Map(newQueue(words.map((w) => w.id)).map((id, i) => [id, i + 1]));
   return words.map((w) => {
     const c = cards.get(w.id), s = sentences[w.id] ?? {}, st = statusOf(w.id);
     let when;
